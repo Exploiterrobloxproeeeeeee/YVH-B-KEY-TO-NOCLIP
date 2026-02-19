@@ -1,0 +1,87 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+local noclip = false
+local flySpeed = 0.01 
+local blinkDistance = 1.3 
+
+local noclipKey = Enum.KeyCode.B
+
+local function getMyModel()
+    return workspace:FindFirstChild(player.Name) or player.Character
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == noclipKey then
+        noclip = not noclip
+        local myModel = getMyModel()
+        
+        if myModel then
+            local humanoid = myModel:FindFirstChildOfClass("Humanoid")
+            if not noclip then
+                for _, part in pairs(myModel:GetDescendants()) do
+                    if part:IsA("BasePart") then part.CanCollide = true end
+                end
+                if humanoid then
+                    humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+                end
+            end
+        end
+    end
+end)
+
+RunService.Stepped:Connect(function(dt)
+    if noclip then
+        local myModel = getMyModel()
+        if not myModel then return end
+        
+        local root = myModel:FindFirstChild("HumanoidRootPart")
+        local humanoid = myModel:FindFirstChildOfClass("Humanoid")
+        if not root or not humanoid then return end
+
+        -- 1. Noclip & State
+        for _, part in pairs(myModel:GetDescendants()) do
+            if part:IsA("BasePart") then part.CanCollide = false end
+        end
+        humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+
+        -- 2. Force Character to Face Camera Direction
+        -- This keeps the character looking where you point the mouse
+        local lookAt = camera.CFrame.LookVector
+        root.CFrame = CFrame.new(root.Position, root.Position + Vector3.new(lookAt.X, 0, lookAt.Z))
+
+        -- 3. Movement Calculation
+        local moveDirection = Vector3.new(0, 0, 0)
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDirection += camera.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDirection -= camera.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDirection -= camera.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDirection += camera.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDirection += Vector3.new(0, 1, 0) end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then moveDirection -= Vector3.new(0, 1, 0) end
+
+        if moveDirection.Magnitude > 0 then
+            -- 4. Blink Logic (Wall Detection)
+            local raycastParams = RaycastParams.new()
+            raycastParams.FilterDescendantsInstances = {myModel}
+            raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+            
+            local rayResult = workspace:Raycast(root.Position, moveDirection.Unit * 3, raycastParams)
+            
+            if rayResult then
+                -- Pop through wall
+                root.CFrame = (root.CFrame + (moveDirection.Unit * blinkDistance))
+            else
+                -- Smooth flight
+                root.CFrame = root.CFrame + (moveDirection.Unit * flySpeed * dt)
+            end
+        end
+        
+        -- Kill all velocity to prevent physics interference
+        root.Velocity = Vector3.zero
+        root.RotVelocity = Vector3.zero
+    end
+end)
